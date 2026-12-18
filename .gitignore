@@ -1,0 +1,7 @@
+node_modules/
+dist/
+eski/
+vendor/*
+!vendor/.gitkeep
+.DS_Store
+*.log

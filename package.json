@@ -1,0 +1,16 @@
+{
+  "name": "rclone-indirici",
+  "productName": "Rclone İndirici",
+  "version": "2.0.0",
+  "description": "Google Drive klasörlerini rclone ile tek parça indiren küçük masaüstü uygulaması",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "./build-mac.sh",
+    "dist:win": "node build-win.js"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1"
+  }
+}

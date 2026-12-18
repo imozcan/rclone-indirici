@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'">
+<title>Rclone İndirici</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="titlebar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M9.5 24.5h-.8a6.2 6.2 0 0 1-.9-12.3 8.5 8.5 0 0 1 16.4 1.6 5.4 5.4 0 0 1 .3 10.7h-.9"/><path d="M16 14.5v12"/><path d="M11.8 22.4 16 26.6l4.2-4.2"/></svg>
+    <span class="appname">Rclone İndirici</span>
+  </div>
+  <div class="tb-right">
+    <span id="rcloneInfo" class="status"><i></i><span>kontrol ediliyor</span></span>
+    <select id="remote" class="remote" aria-label="Drive bağlantısı" hidden></select>
+    <button id="themeBtn" class="tbtn icon" aria-label="Tema"></button>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="historyBtn" class="tbtn" aria-label="Geçmişi aç">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 2"/><path d="M3.05 11a9 9 0 1 1 .5 4"/><path d="M3 4v5h5"/></svg>
+      <span>Geçmiş</span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section id="mainView">
+    <div id="setup" class="banner" hidden role="alert"></div>
+
+    <div class="row">
+      <div id="drop" class="drop">
+        <svg class="drop-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7.3l3-3a4 4 0 0 0-5.7-5.7l-1.1 1.1"/><path d="M14 10a4 4 0 0 0-5.7-.3l-3 3a4 4 0 0 0 5.7 5.7l1.1-1.1"/></svg>
+        <textarea id="links" rows="1" spellcheck="false" placeholder="Drive linkini buraya yapıştırın veya sürükleyin…" aria-label="Google Drive linki"></textarea>
+      </div>
+      <button id="addBtn" class="btn-primary go" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
+        <span>İndir</span>
+      </button>
+    </div>
+    <div id="addMsg" class="msg" role="status"></div>
+
+    <div class="row">
+      <button id="destBtn" class="dest" aria-label="İndirme klasörü">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span id="dest" class="dest-path"></span>
+      </button>
+      <button id="destChange" class="btn-secondary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span>Değiştir</span>
+      </button>
+    </div>
+
+    <div class="toolbar">
+      <div class="tgroup" title="Hız sınırı">
+        <svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></svg>
+        <div class="seg" id="bwSeg" role="radiogroup" aria-label="Hız sınırı">
+          <button role="radio" data-v="" aria-label="Sınırsız" title="Sınırsız"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 15.5C5 15.5 3.5 13.9 3.5 12s1.5-3.5 4-3.5c3.5 0 5.5 7 9 7 2.5 0 4-1.6 4-3.5s-1.5-3.5-4-3.5c-3.5 0-5.5 7-9 7"/></svg></button>
+          <button role="radio" data-v="1M" aria-label="1 MB/sn" title="1 MB/sn">1</button>
+          <button role="radio" data-v="5M" aria-label="5 MB/sn" title="5 MB/sn">5</button>
+          <button role="radio" data-v="custom" aria-label="Özel hız" title="Özel hız"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+        </div>
+        <label class="num" id="bwBox" hidden>
+          <input id="bwlimit" type="number" min="0.1" max="999" step="1" inputmode="decimal" aria-label="Özel hız sınırı (MB/sn)">
+          <span>MB/s</span>
+        </label>
+      </div>
+      <span class="vsep" aria-hidden="true"></span>
+      <div class="tgroup" title="Aynı anda inecek dosya sayısı">
+        <svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>
+        <div class="stepper" role="group" aria-label="Aynı anda inecek dosya sayısı">
+          <button id="trMinus" aria-label="Azalt">−</button>
+          <input id="transfers" type="number" min="1" max="32" step="1" inputmode="numeric" aria-label="Aynı anda inecek dosya sayısı">
+          <button id="trPlus" aria-label="Artır">+</button>
+        </div>
+      </div>
+      <span class="vsep" aria-hidden="true"></span>
+      <label class="switch" title="Bitince Drive ile diskteki dosyaları karşılaştır">
+        <input type="checkbox" id="verify">
+        <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        <span>Doğrula</span>
+      </label>
+    </div>
+
+    <section class="panel" id="dlPanel">
+      <button class="panel-head" id="dlToggle" aria-expanded="true">
+        <span>İndirmeler <span id="dlCount" class="count"></span></span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+      </button>
+      <div id="jobs" class="panel-body"></div>
+    </section>
+  </section>
+
+  <section id="historyView" hidden>
+    <div class="hhead">
+      <button id="backBtn" class="btn-secondary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Geri</span>
+      </button>
+      <h1>Geçmiş</h1>
+      <button id="clearHistory" class="btn-ghost danger">Tümünü temizle</button>
+    </div>
+    <div id="historyList" class="panel"></div>
+  </section>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="renderer.js"></script>
+</body>
+</html>
