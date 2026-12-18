@@ -23,3 +23,14 @@ plutil -remove ElectronAsarIntegrity "$PL" 2>/dev/null || true
 xattr -cr "$APP"
 codesign --force --deep -s - "$APP"
 echo "Hazır: $APP"
+
+# DMG: uygulama + Uygulamalar kısayolu (sürükle-bırak kurulum)
+VER="$(node -p 'require("./package.json").version')"
+STAGE="dist/dmg-stage"
+rm -rf "$STAGE" "dist/RcloneIndirici-$VER.dmg"
+mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Uygulamalar"
+hdiutil create -volname "Rclone İndirici" -srcfolder "$STAGE" -ov -format UDZO "dist/RcloneIndirici-$VER.dmg" >/dev/null
+rm -rf "$STAGE"
+echo "Hazır: dist/RcloneIndirici-$VER.dmg"

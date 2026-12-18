@@ -20,13 +20,15 @@ Drive'da hiçbir şey değiştirilmez: uygulama yalnızca `rclone copy` kullanı
 
 ### macOS
 1. rclone'u kur: `brew install rclone`
-2. [Releases](../../releases) sayfasından `RcloneIndirici-mac-arm64.zip` dosyasını indir, çıkar, uygulamayı **Uygulamalar** klasörüne sürükle.
+2. [Releases](../../releases) sayfasından `RcloneIndirici-x.y.z.dmg` dosyasını indir, aç ve uygulamayı **Uygulamalar** klasörüne sürükle.
 3. Uygulama imzasız olduğu için ilk açılışta sağ tık → **Aç**.
 
 ### Windows 11
 1. rclone'u kur: `winget install Rclone.Rclone`
-2. [Releases](../../releases) sayfasından `RcloneIndirici-win-x64.zip` dosyasını indir ve bir klasöre çıkar. Kurulum yoktur.
-3. `RcloneIndirici.exe` dosyasını çalıştır (exe'yi klasörden ayırma). SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**.
+2. [Releases](../../releases) sayfasından `RcloneIndirici-Setup-x.y.z.exe` dosyasını indir ve çalıştır. Kurulum masaüstü ve Başlat menüsü kısayolu oluşturur; "Uygulamalar"dan kaldırılabilir.
+3. SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** (uygulama imzasız).
+
+Kurulum istemiyorsan `RcloneIndirici-win-x64-portable.zip` dosyasını çıkarıp `RcloneIndirici.exe`'yi doğrudan çalıştırabilirsin.
 
 İstersen `rclone.exe` dosyasını `resources/vendor/` içine koyabilirsin; o zaman ayrıca rclone kurmana gerek kalmaz.
 
@@ -43,8 +45,8 @@ npm start
 Paketleme:
 
 ```bash
-./build-mac.sh        # dist/Rclone İndirici.app
-node build-win.js     # dist/RcloneIndirici-win.zip (macOS'tan da çalışır)
+./build-mac.sh        # dist/Rclone İndirici.app + dist/RcloneIndirici-x.y.z.dmg
+npm run dist:win      # dist/RcloneIndirici-Setup-x.y.z.exe + taşınabilir zip (macOS'tan da çalışır)
 ```
 
 Yapı: Electron (`src/main.js` ana süreç, `src/preload.js` köprü, `src/index.html` + `src/style.css` + `src/renderer.js` arayüz). Arayüz sandbox içinde, sıkı CSP ile çalışır; rclone yalnızca ana süreçten, kabuk kullanılmadan çağrılır.

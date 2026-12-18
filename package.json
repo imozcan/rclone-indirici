@@ -8,9 +8,42 @@
   "scripts": {
     "start": "electron .",
     "dist:mac": "./build-mac.sh",
-    "dist:win": "node build-win.js"
+    "dist:win": "node build-win.js && electron-builder --win nsis --x64 --prepackaged dist/RcloneIndirici-win"
   },
   "devDependencies": {
-    "electron": "^45.8.1"
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "com.imozcan.rclone-indirici",
+    "productName": "Rclone İndirici",
+    "executableName": "RcloneIndirici",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "signAndEditExecutable": false,
+      "artifactName": "RcloneIndirici-Setup-${version}.exe",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Rclone İndirici",
+      "uninstallDisplayName": "Rclone İndirici",
+      "language": "1055",
+      "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ]
   }
 }
