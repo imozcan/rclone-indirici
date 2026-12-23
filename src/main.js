@@ -121,6 +121,8 @@ function run(args, { timeout = 120000 } = {}) {
     if (!rcloneBin) return resolve({ code: -1, out: '', err: 'rclone bulunamadı' });
     const p = spawn(rcloneBin, args, { windowsHide: true });
     let out = '', err = '';
+    p.stdout.setEncoding('utf8');
+    p.stderr.setEncoding('utf8');
     const t = setTimeout(() => p.kill(), timeout);
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));
@@ -211,23 +213,35 @@ async function resolveJob(job) {
     if (job.kind === 'file') {
       if (info && info.size > 0) job.size = { bytes: info.size, count: 1 };
       job.state = 'queued';
+      recordHistory(job);
       push();
+      pump();
       return;
     }
     if (!job.name) job.name = 'Drive_' + job.driveId.slice(0, 8);
+    if (job.choose) { // "Seçerek indir": kullanıcı içeriği onaylayana kadar bekler
+      job.state = 'choosing';
+      push();
+      return;
+    }
     job.state = 'queued';
     recordHistory(job);
-    push();
-    // Boyut ölçümü arka planda (büyük klasörlerde uzun sürebilir).
+    // Boyut ölçümü arka planda; büyük klasörlerde uzun sürebilir, indirme onu beklemez.
     job.sizing = true;
     push();
+    pump();
     const s = await run(['size', remoteRoot(), '--drive-root-folder-id', job.driveId, '--json'], { timeout: 900000 });
     job.sizing = false;
-    if (s.code === 0) {
+    if (s.code === 0 && !job.excludes) { // bu arada seçim yapıldıysa boyut seçimden gelir
       try {
         const j = JSON.parse(s.out);
         job.size = { bytes: j.bytes, count: j.count };
       } catch {}
+    }
+    // İndirme boyut bilinmeden başladıysa disk alanını şimdi kontrol et.
+    if (running && running.job === job && job.state === 'running') {
+      const lack = await diskShortage(job);
+      if (lack && job.state === 'running') { job.error = lack; stopJob(job); }
     }
     recordHistory(job);
     push();
@@ -246,10 +260,37 @@ function cleanErr(s) {
   return last.replace(/^\S+ \S+ ERROR\s*:\s*/, '').slice(0, 300);
 }
 
+// ---------- içerik seçimi ----------
+async function loadListing(job) {
+  if (job.listing) return job.listing;
+  const r = await run(['lsjson', remoteRoot(), '--drive-root-folder-id', job.driveId, '-R', '--fast-list',
+    '--no-modtime', '--no-mimetype'], { timeout: 600000 });
+  if (r.code !== 0) throw new Error(cleanErr(r.err) || 'İçerik listelenemedi.');
+  job.listing = JSON.parse(r.out).map((x) => ({ path: x.Path, dir: !!x.IsDir, size: Math.max(0, x.Size || 0) }));
+  return job.listing;
+}
+// Dosya adındaki özel karakterler rclone filtresinde desen sayılmasın.
+function escapeFilter(p) {
+  return p.replace(/[\\*?[\]{}]/g, '\\$&').replace(/[\r\n]/g, '?').replace(/\s$/, '[ ]');
+}
+// Hariç tutulanları dosyaya yazar; indirme, doğrulama ve boyut aynı filtreyi kullanır.
+function filterArgs(job) {
+  if (!job.excludes || !job.excludes.length) return [];
+  const dirs = new Set(job.listing.filter((x) => x.dir).map((x) => x.path));
+  const f = path.join(app.getPath('userData'), `filtre-${job.id}.txt`);
+  fs.writeFileSync(f, job.excludes.map((p) => '/' + escapeFilter(p) + (dirs.has(p) ? '/**' : '')).join('\n') + '\n');
+  return ['--exclude-from', f];
+}
+function isExcluded(set, rel) {
+  for (let p = rel; p; p = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') if (set.has(p)) return true;
+  return false;
+}
+
 // ---------- kuyruk / indirme ----------
 function publicJob(j) {
-  const { proc, ...rest } = j;
-  return rest;
+  // İçerik listesi ve hariç tutulanlar büyük olabilir; her güncellemede arayüze gönderilmez.
+  const { listing, excludes, ...rest } = j;
+  return { ...rest, excluded: excludes ? excludes.length : 0 };
 }
 let pushTimer = null;
 function push() {
@@ -265,14 +306,29 @@ function addLog(job, line) {
   if (job.log.length > 200) job.log.splice(0, job.log.length - 200);
 }
 
+// Kalan indirme diske sığmıyorsa hata metni, sığıyorsa null döner.
+async function diskShortage(job) {
+  if (!job.size || !job.size.bytes) return null;
+  try {
+    const st = await fs.promises.statfs(job.dest);
+    const free = st.bavail * st.bsize;
+    const have = job.kind === 'folder' ? localTotals(path.join(job.dest, safeName(job.name)), job.excludes).bytes : 0;
+    const need = job.size.bytes - have;
+    return free < need ? `Diskte yer yok: ${fmt(free)} boş, ${fmt(need)} gerekli.` : null;
+  } catch { return null; }
+}
+
+let starting = false; // iki işin aynı anda başlamasını engeller
 async function pump() {
-  if (running) return;
+  if (running || starting) return;
   const job = jobs.find((j) => j.state === 'queued');
   if (!job) {
     if (sleepBlock !== null) { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; }
     return;
   }
-  await startJob(job);
+  starting = true;
+  try { await startJob(job); } finally { starting = false; }
+  if (!running) pump();
 }
 
 async function startJob(job) {
@@ -282,18 +338,9 @@ async function startJob(job) {
   } catch (e) {
     job.state = 'error'; job.error = 'Hedef klasör oluşturulamadı: ' + e.message; push(); return pump();
   }
-  // Disk alanı kontrolü
-  try {
-    const st = await fs.promises.statfs(dest);
-    const free = st.bavail * st.bsize;
-    job.freeBytes = free;
-    if (job.size && job.size.bytes && free < job.size.bytes) {
-      job.state = 'error';
-      job.error = `Diskte yer yok: ${fmt(free)} boş, ${fmt(job.size.bytes)} gerekli.`;
-      push();
-      return pump();
-    }
-  } catch {}
+  const lack = await diskShortage(job);
+  if (job.state !== 'queued') return; // bu sırada duraklatıldı/iptal edildi
+  if (lack) { job.state = 'error'; job.error = lack; push(); return; }
 
   const common = [
     '--transfers', String(job.opts.transfers),
@@ -308,13 +355,14 @@ async function startJob(job) {
   let args;
   if (job.kind === 'folder') {
     job.target = path.join(dest, safeName(job.name));
-    args = ['copy', remoteRoot(), job.target, '--drive-root-folder-id', job.driveId, ...common];
+    args = ['copy', remoteRoot(), job.target, '--drive-root-folder-id', job.driveId, ...filterArgs(job), ...common];
   } else {
     job.target = dest;
     args = ['backend', 'copyid', remoteRoot(), job.driveId, dest.replace(/[\\/]*$/, '') + '/', ...common];
   }
 
-  job.base = job.kind === 'folder' ? localTotals(job.target) : { bytes: 0, count: 0 };
+  job.base = job.kind === 'folder' ? localTotals(job.target, job.excludes) : { bytes: 0, count: 0 };
+  if (job.excludes && job.excludes.length) addLog(job, `Seçim: ${job.excludes.length} öğe hariç tutuldu.`);
   if (job.base.count) addLog(job, `Diskte zaten ${job.base.count} dosya var (${fmt(job.base.bytes)}); bunlar atlanacak.`);
   job.progress = null;
   job.state = 'running';
@@ -331,7 +379,7 @@ async function startJob(job) {
 
   let buf = '';
   const onData = (d) => {
-    buf += d.toString('utf8');
+    buf += d;
     let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim();
@@ -339,6 +387,8 @@ async function startJob(job) {
       if (line) handleLine(job, line);
     }
   };
+  proc.stdout.setEncoding('utf8');
+  proc.stderr.setEncoding('utf8');
   proc.stdout.on('data', onData);
   proc.stderr.on('data', onData);
   proc.on('error', (e) => addLog(job, 'Başlatılamadı: ' + e.message));
@@ -435,8 +485,9 @@ async function verify(job) {
     else if (remoteSize != null && remoteSize !== localSize) v.differ.push(name);
     else v.matching = 1;
   } else {
+    const filter = filterArgs(job);
     const r = await run(['check', remoteRoot(), job.target, '--drive-root-folder-id', job.driveId,
-      '--size-only', '--drive-skip-gdocs', '--combined', '-'], { timeout: 3600000 });
+      '--size-only', '--drive-skip-gdocs', '--combined', '-', ...filter], { timeout: 3600000 });
     for (const l of r.out.split('\n')) {
       const m = l.match(/^([=\-*+!]) (.+)$/);
       if (!m) continue;
@@ -445,8 +496,8 @@ async function verify(job) {
     }
     if (r.code !== 0 && r.code !== 1) v.unreadable.push('(rclone check: ' + cleanErr(r.err) + ')');
     const [rs, ls] = await Promise.all([
-      run(['size', remoteRoot(), '--drive-root-folder-id', job.driveId, '--drive-skip-gdocs', '--json'], { timeout: 900000 }),
-      run(['size', job.target, '--json'], { timeout: 900000 }),
+      run(['size', remoteRoot(), '--drive-root-folder-id', job.driveId, '--drive-skip-gdocs', '--json', ...filter], { timeout: 900000 }),
+      run(['size', job.target, '--json', ...filter], { timeout: 900000 }),
     ]);
     try { v.remoteBytes = JSON.parse(rs.out).bytes; } catch {}
     try { v.localBytes = JSON.parse(ls.out).bytes; } catch {}
@@ -471,13 +522,15 @@ async function verify(job) {
 }
 
 // Devam ederken diskte zaten olan (tamamlanmış) dosyalar; rclone istatistikleri bunları saymaz.
-function localTotals(dir) {
+function localTotals(dir, excludes) {
   const t = { bytes: 0, count: 0 };
+  const skip = new Set((excludes || []).map((p) => p.normalize('NFC')));
   const walk = (d) => {
     let ents = [];
     try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
       const fp = path.join(d, e.name);
+      if (skip.size && isExcluded(skip, path.relative(dir, fp).split(path.sep).join('/').normalize('NFC'))) continue;
       if (e.isDirectory()) walk(fp);
       else if (e.isFile() && !e.name.endsWith('.partial')) {
         try { t.bytes += fs.statSync(fp).size; t.count++; } catch {}
@@ -562,19 +615,19 @@ handle('pick:rclone', async () => {
   saveSettings();
   return status();
 });
-handle('jobs:add', (_e, text) => {
+handle('jobs:add', (_e, text, choose) => {
   const lines = String(text || '').slice(0, 20000).split(/[\s,]+/).filter(Boolean).slice(0, 100);
   const bad = [];
   let added = 0;
   for (const l of lines) {
     const p = parseLink(l);
     if (!p) { bad.push(l); continue; }
-    if (jobs.some((j) => j.driveId === p.id && ['queued', 'running', 'resolving', 'verifying'].includes(j.state))) continue;
+    if (jobs.some((j) => j.driveId === p.id && ['queued', 'running', 'stopping', 'resolving', 'choosing', 'verifying'].includes(j.state))) continue;
     const job = {
       id: nextId++, link: l, driveId: p.id, kind: p.kind, name: null, state: 'resolving',
       dest: settings.dest,
       opts: { transfers: settings.transfers, streams: settings.streams, bwlimit: settings.bwlimit, verify: settings.verify },
-      size: null, progress: null, log: [], error: null, verify: null,
+      size: null, progress: null, log: [], error: null, verify: null, choose: choose === true,
     };
     jobs.push(job);
     added++;
@@ -597,13 +650,35 @@ handle('jobs:resume', (_e, id) => {
   push();
   pump();
 });
+const canChoose = (j) => j && j.kind === 'folder' && ['choosing', 'queued', 'stopped', 'error'].includes(j.state);
+handle('jobs:contents', async (_e, id) => {
+  const j = jobs.find((x) => x.id === id);
+  if (!canChoose(j)) return { error: 'Seçim için önce indirmeyi duraklat.' };
+  try { return { items: await loadListing(j), excludes: j.excludes || [] }; } catch (e) { return { error: e.message }; }
+});
+handle('jobs:select', (_e, id, excludes) => {
+  const j = jobs.find((x) => x.id === id);
+  if (!canChoose(j) || !j.listing || !Array.isArray(excludes)) return false;
+  const known = new Set(j.listing.map((x) => x.path)); // yalnızca listedeki yollar kabul edilir
+  j.excludes = excludes.filter((p) => known.has(p));
+  const skip = new Set(j.excludes);
+  const files = j.listing.filter((x) => !x.dir && !isExcluded(skip, x.path));
+  if (!files.length) return false;
+  j.size = { bytes: files.reduce((a, x) => a + x.size, 0), count: files.length };
+  j.opts = { transfers: settings.transfers, streams: settings.streams, bwlimit: settings.bwlimit, verify: settings.verify };
+  Object.assign(j, { error: null, verify: null, progress: null, halted: false, choose: false, sizing: false, state: 'queued' });
+  recordHistory(j);
+  push();
+  pump();
+  return true;
+});
 // İptal: duraklat ve listeden kaldır. İnmiş dosyalar diskte kalır.
 handle('jobs:cancel', (_e, id) => {
   const j = jobs.find((x) => x.id === id);
   if (!j || j.state === 'verifying') return;
   if (running && running.job === j) { j.cancelRequested = true; stopJob(j); return; }
   j.halted = true;
-  if (['queued', 'resolving', 'stopped', 'error', 'done'].includes(j.state)) { recordHistory(j); jobs = jobs.filter((x) => x !== j); push(); }
+  if (['queued', 'resolving', 'choosing', 'stopped', 'error', 'done'].includes(j.state)) { recordHistory(j); jobs = jobs.filter((x) => x !== j); push(); }
 });
 handle('jobs:remove', (_e, id) => {
   const j = jobs.find((x) => x.id === id);
@@ -718,4 +793,8 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
   });
   app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', () => { // geçici filtre dosyalarını temizle
+    const d = app.getPath('userData');
+    try { for (const f of fs.readdirSync(d)) if (/^filtre-\d+\.txt$/.test(f)) fs.unlinkSync(path.join(d, f)); } catch {}
+  });
 }

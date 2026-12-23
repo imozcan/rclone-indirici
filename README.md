@@ -7,6 +7,7 @@ Drive'ın tarayıcıdan büyük klasörleri parça parça zip'leyip indirmesi ye
 ## Özellikler
 
 - Drive klasör veya dosya linkini yapıştır / sürükle-bırak, birden fazla linki sıraya ekle
+- Seçerek indirme: linkin içeriğini gör, istemediğin klasör veya dosyaları çıkar
 - Hız sınırı (sınırsız, 1, 5 MB/sn veya özel), aynı anda inecek dosya sayısı (1–32)
 - Canlı ilerleme: yüzde, inen/toplam boyut, hız, kalan süre, o an inen dosyalar
 - Duraklat / devam et (inmiş dosyalar tekrar inmez), iptal

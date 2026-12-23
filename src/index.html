@@ -37,6 +37,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
         <span>İndir</span>
       </button>
+      <button id="chooseBtn" class="btn-secondary choose" title="Klasörün içeriğini gör, istemediklerini çıkar" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 1.5 1.5L7.5 4.5M3 12l1.5 1.5 3-3M3 18l1.5 1.5 3-3M11 6h10M11 12h10M11 18h10"/></svg>
+        <b>Seçerek</b>
+      </button>
     </div>
     <div id="addMsg" class="msg" role="status"></div>
 
@@ -102,6 +106,19 @@
     <div id="historyList" class="panel"></div>
   </section>
 </main>
+<dialog id="picker" class="picker" aria-labelledby="pkTitle">
+  <div class="pk-head">
+    <h2 id="pkTitle"></h2>
+    <button id="pkClose" class="tbtn icon" aria-label="Kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <label class="pk-all" id="pkAllRow"><input type="checkbox" id="pkAll"> <span>Tümünü seç</span></label>
+  <div id="pkTree" class="pk-tree"></div>
+  <div class="pk-foot">
+    <span id="pkSum" class="pk-sum" aria-live="polite"></span>
+    <button id="pkEverything" class="btn-secondary">Tümünü indir</button>
+    <button id="pkGo" class="btn-primary">Seçilenleri indir</button>
+  </div>
+</dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="renderer.js"></script>
 </body>

@@ -10,7 +10,7 @@ let editing = null;
 
 const ACTIVE = ['running', 'stopping', 'verifying'];
 const STATE_TXT = {
-  resolving: 'Link çözülüyor…', queued: 'Sırada', running: 'İniyor', stopping: 'Duraklatılıyor…',
+  resolving: 'Link çözülüyor…', choosing: 'Seçim bekliyor', queued: 'Sırada', running: 'İniyor', stopping: 'Duraklatılıyor…',
   stopped: 'Duraklatıldı', verifying: 'Doğrulanıyor…', done: 'Tamamlandı', error: 'Hata',
 };
 const I = {
@@ -25,6 +25,8 @@ const I = {
   pauseS: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
   again: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><path d="m3 6 1.5 1.5L7.5 4.5M3 12l1.5 1.5 3-3M3 18l1.5 1.5 3-3M11 6h10M11 12h10M11 18h10"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
   cloud: '<svg viewBox="0 0 32 32"><path d="M9.5 24.5h-.8a6.2 6.2 0 0 1-.9-12.3 8.5 8.5 0 0 1 16.4 1.6 5.4 5.4 0 0 1 .3 10.7h-.9"/><path d="M16 14.5v12"/><path d="M11.8 22.4 16 26.6l4.2-4.2"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
 };
@@ -226,7 +228,7 @@ $('destChange').onclick = pickDest;
 // ---------- link alanı ----------
 const links = $('links');
 function autoGrow() { links.style.height = 'auto'; links.style.height = Math.min(links.scrollHeight, 140) + 'px'; }
-function updateAddBtn() { $('addBtn').disabled = !ready || !links.value.trim(); }
+function updateAddBtn() { $('addBtn').disabled = $('chooseBtn').disabled = !ready || !links.value.trim(); }
 links.addEventListener('input', () => { autoGrow(); updateAddBtn(); setMsg(''); });
 links.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!$('addBtn').disabled) $('addBtn').click(); }
@@ -251,18 +253,21 @@ drop.addEventListener('drop', (e) => {
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
-$('addBtn').onclick = async () => {
+const addLinks = async (choose) => {
   setMsg('');
   if (!(await saveOpts())) { setMsg('Özel hız geçersiz. 0’dan büyük bir sayı gir (MB/sn).', true); $('bwlimit').focus(); return; }
   const text = links.value.trim();
   if (!text) return;
-  const r = await api.add(text);
+  const r = await api.add(text, choose);
   if (r.bad.length) setMsg('Tanınmayan link: ' + r.bad.join(', ') + ' — Drive klasör veya dosya linki olmalı.', true);
   links.value = r.bad.join('\n');
   autoGrow();
   updateAddBtn();
   if (r.added) { setPanelOpen(true); toast(r.added > 1 ? `${r.added} indirme eklendi` : 'İndirme eklendi'); }
 };
+
+$('addBtn').onclick = () => addLinks(false);
+$('chooseBtn').onclick = () => addLinks(true);
 
 // ---------- indirme listesi ----------
 function setPanelOpen(open) {
@@ -296,6 +301,7 @@ function parts(j) {
 
   const meta = [];
   if (st === 'resolving') meta.push('Link çözülüyor…');
+  else if (st === 'choosing') { /* boyut seçimden sonra belli olur */ }
   else if (j.progress || j.size) meta.push(`${fmtBytes(p.bytes || (st === 'done' ? total : 0))} / ${fmtBytes(total)}`);
   if (running && p.speed != null) meta.push(`${fmtBytes(p.speed)}/sn`);
   if (files && st !== 'resolving') meta.push(`${p.files ?? 0}/${files} dosya`);
@@ -303,13 +309,14 @@ function parts(j) {
   if (j.sizing && !j.size) meta.push('boyut hesaplanıyor…');
   const metaHtml = meta.join('<span class="dot">•</span>');
 
-  const pctHtml = st === 'resolving' || (st === 'queued' && !j.progress) ? '' :
+  const pctHtml = ['resolving', 'choosing'].includes(st) || (st === 'queued' && !j.progress) ? '' :
     `<b>${pct.toFixed(0)}%</b><span>${running ? fmtEta(p.eta) : st === 'verifying' ? 'doğrulanıyor' : ''}</span>`;
 
   const a = [];
   if (running || st === 'queued' || st === 'resolving') a.push(`<button class="rbtn" data-act="pause" aria-label="Duraklat" title="Duraklat (kaldığı yerden devam eder)">${I.pause}</button>`);
   else if (st === 'stopping') a.push(`<button class="rbtn" disabled aria-label="Duraklatılıyor">${I.pause}</button>`);
   else if (st === 'stopped' || st === 'error') a.push(`<button class="rbtn play" data-act="resume" aria-label="Devam et" title="Devam et">${I.play}</button>`);
+  else if (st === 'choosing') a.push(`<button class="rbtn play" data-act="choose" aria-label="İçeriği seç" title="İçeriği seç">${I.list}</button>`);
   if (st !== 'resolving') a.push(`<button class="rbtn" data-act="open" aria-label="Klasörü aç" title="Klasörü aç">${I.folder}</button>`);
   if (st === 'verifying' || st === 'stopping') a.push(`<button class="rbtn x" disabled aria-label="İptal">${I.x}</button>`);
   else if (running || st === 'queued' || st === 'resolving') a.push(`<button class="rbtn x" data-act="cancel" aria-label="İptal et" title="İptal et (inmiş dosyalar diskte kalır)">${I.x}</button>`);
@@ -317,17 +324,19 @@ function parts(j) {
 
   const v = j.verify;
   const verifyHtml = v ? `<div class="note ${v.ok ? 'ok' : 'bad'}">
-      <b>${v.ok ? '✓ Eksiksiz — Drive ile birebir aynı' : '✖ Drive ile fark var'}</b>
+      <b>${v.ok ? (j.excluded ? '✓ Eksiksiz — seçilen dosyaların hepsi indi' : '✓ Eksiksiz — Drive ile birebir aynı') : '✖ Drive ile fark var'}</b>
       <span>${v.matching} eşleşiyor</span><span>${v.missing.length} eksik</span><span>${v.differ.length} boyutu farklı</span>
       ${v.extra.length ? `<span>${v.extra.length} sadece diskte</span>` : ''}
       ${v.remoteBytes != null ? `<span>Drive ${fmtBytes(v.remoteBytes)} · Disk ${fmtBytes(v.localBytes)}</span>` : ''}
       ${[...v.missing.map((f) => 'eksik: ' + f), ...v.differ.map((f) => 'farklı: ' + f)].slice(0, 15).map((f) => `<div class="vf">${esc(f)}</div>`).join('')}
     </div>` : '';
   const canRename = j.kind === 'folder' && !ACTIVE.includes(st) && st !== 'done' && st !== 'resolving';
+  const canPick = j.kind === 'folder' && ['queued', 'stopped', 'error', 'choosing'].includes(st);
   const cur = running ? (p.current || []).slice(0, 4).map((c) =>
     `<div>↓ ${esc(c.name)} — ${c.percentage != null ? c.percentage + '%' : '…'}${c.size ? ' / ' + fmtBytes(c.size) : ''}</div>`).join('') : '';
   const extra = `<div class="dl-line">
-      <span class="dl-path" title="${esc(j.target || j.dest)}">${esc(j.target || j.dest)}${j.opts.bwlimit ? ' · sınır ' + esc(j.opts.bwlimit.replace(/M$/, ' MB/sn')) : ''}</span>
+      <span class="dl-path" title="${esc(j.target || j.dest)}">${esc(j.target || j.dest)}${j.opts.bwlimit ? ' · sınır ' + esc(j.opts.bwlimit.replace(/M$/, ' MB/sn')) : ''}${j.excluded ? ` · ${j.excluded} öğe hariç` : ''}</span>
+      ${canPick ? '<button class="link" data-act="choose">İçeriği seç</button>' : ''}
       ${canRename ? '<button class="link" data-act="rename">Adı değiştir</button>' : ''}
     </div>
     ${cur ? `<div class="cur">${cur}</div>` : ''}
@@ -407,6 +416,7 @@ $('jobs').addEventListener('click', async (e) => {
   if (!j) return;
   switch (b.dataset.act) {
     case 'pause': api.stop(id); break;
+    case 'choose': openPicker(id); break;
     case 'resume': if (await saveOpts()) api.resume(id); break;
     case 'open': api.openJob(id); break;
     case 'remove': api.remove(id); break;
@@ -437,6 +447,133 @@ $('jobs').addEventListener('click', async (e) => {
     }
   }
 });
+
+// ---------- içerik seçme penceresi ----------
+const picker = $('picker');
+const offered = new Set(); // "Seçerek" eklenen iş için pencere bir kez kendiliğinden açılır
+let pk = null; // { id, root }
+function autoPick() {
+  if (picker.open) return;
+  const j = jobs.find((x) => x.state === 'choosing' && !offered.has(x.id));
+  if (j) openPicker(j.id);
+}
+function buildTree(items, excludes) {
+  const root = { path: '', dir: true, kids: [], on: true };
+  const dirs = new Map([['', root]]);
+  const dirOf = (p) => {
+    if (dirs.has(p)) return dirs.get(p);
+    const i = p.lastIndexOf('/');
+    const n = { path: p, name: p.slice(i + 1), dir: true, kids: [], on: true, up: dirOf(i < 0 ? '' : p.slice(0, i)) };
+    n.up.kids.push(n);
+    dirs.set(p, n);
+    return n;
+  };
+  for (const x of items) {
+    if (x.dir) { dirOf(x.path); continue; }
+    const i = x.path.lastIndexOf('/');
+    const up = dirOf(i < 0 ? '' : x.path.slice(0, i));
+    up.kids.push({ path: x.path, name: x.path.slice(i + 1), size: x.size, on: true, up });
+  }
+  const ex = new Set(excludes);
+  const cmp = new Intl.Collator('tr', { numeric: true }).compare;
+  const walk = (n, on) => {
+    n.on = on && !ex.has(n.path);
+    if (!n.dir) return;
+    n.kids.sort((a, b) => (b.dir ? 1 : 0) - (a.dir ? 1 : 0) || cmp(a.name, b.name));
+    n.kids.forEach((k) => walk(k, n.on));
+  };
+  walk(root, true);
+  tally(root);
+  return root;
+}
+// Her düğüm için toplam/seçili dosya sayısı ve boyutu
+function tally(n) {
+  if (!n.dir) { n.all = 1; n.sel = n.on ? 1 : 0; n.bytes = n.size; n.selBytes = n.on ? n.size : 0; return; }
+  n.all = n.sel = n.bytes = n.selBytes = 0;
+  for (const k of n.kids) { tally(k); n.all += k.all; n.sel += k.sel; n.bytes += k.bytes; n.selBytes += k.selBytes; }
+}
+function setNode(n, on) { n.on = on; if (n.dir) n.kids.forEach((k) => setNode(k, on)); }
+function paint(n) {
+  if (n.box) {
+    n.box.checked = n.all ? n.sel === n.all : n.on;
+    n.box.indeterminate = n.sel > 0 && n.sel < n.all;
+  }
+  if (n.dir) n.kids.forEach(paint);
+}
+function refreshPicker() {
+  const r = pk.root;
+  tally(r);
+  paint(r);
+  $('pkSum').textContent = `${r.sel} / ${r.all} dosya · ${fmtBytes(r.selBytes)}`;
+  $('pkGo').disabled = !r.sel;
+  $('pkEverything').disabled = !r.all;
+}
+function addRows(n, box) {
+  for (const k of n.kids) {
+    const row = document.createElement('div');
+    row.className = 'pk-row' + (k.dir ? ' dir' : '');
+    row.innerHTML = `${k.dir ? `<button class="pk-tw" aria-expanded="false" aria-label="${esc(k.name)} klasörünü aç">${I.chev}</button>` : '<span class="pk-tw"></span>'}
+      <input type="checkbox" aria-label="${esc(k.name)}">${k.dir ? I.folder : I.file}
+      <span class="pk-name" title="${esc(k.name)}">${esc(k.name)}</span>
+      <span class="pk-size">${k.dir ? `${k.all} dosya · ` : ''}${fmtBytes(k.bytes)}</span>`;
+    box.appendChild(row);
+    k.box = row.querySelector('input');
+    k.box.onchange = () => { setNode(k, k.box.checked); refreshPicker(); };
+    const nameEl = row.querySelector('.pk-name');
+    if (!k.dir) { nameEl.onclick = () => k.box.click(); continue; }
+    const kids = document.createElement('div');
+    kids.className = 'pk-kids';
+    kids.hidden = true;
+    box.appendChild(kids);
+    const tw = row.querySelector('button');
+    // Alt klasör satırları ilk açılışta çizilir; çok dosyalı linklerde pencere hızlı kalır.
+    tw.onclick = nameEl.onclick = () => {
+      if (!kids.firstChild) { addRows(k, kids); paint(k); }
+      kids.hidden = !kids.hidden;
+      tw.setAttribute('aria-expanded', String(!kids.hidden));
+    };
+  }
+}
+async function openPicker(id) {
+  const j = jobs.find((x) => x.id === id);
+  if (!j || picker.open) return;
+  offered.add(id);
+  pk = { id, root: null };
+  const mine = pk;
+  $('pkTitle').textContent = j.name || 'İçerik';
+  $('pkTree').innerHTML = '<div class="empty"><span>İçerik listeleniyor…</span></div>';
+  $('pkSum').textContent = '';
+  $('pkAllRow').hidden = true;
+  $('pkGo').disabled = $('pkEverything').disabled = true;
+  picker.showModal();
+  const r = await api.contents(id);
+  if (pk !== mine) return; // bu arada kapatıldı
+  $('pkTree').textContent = '';
+  if (r.error || !r.items.some((x) => !x.dir)) {
+    $('pkTree').innerHTML = `<div class="empty"><b>${r.error ? 'İçerik alınamadı' : 'Klasör boş'}</b><span>${esc(r.error || 'Bu linkte indirilecek dosya yok.')}</span></div>`;
+    return;
+  }
+  pk.root = buildTree(r.items, r.excludes);
+  pk.root.box = $('pkAll');
+  $('pkAllRow').hidden = false;
+  addRows(pk.root, $('pkTree'));
+  refreshPicker();
+}
+$('pkAll').onchange = () => { setNode(pk.root, $('pkAll').checked); refreshPicker(); };
+async function startPicked() {
+  const excludes = [];
+  // Tamamı çıkarılan klasör tek kayıt olarak gider, kısmi olanın içine inilir.
+  const walk = (n) => n.kids.forEach((k) => { if (k.all && !k.sel) excludes.push(k.path); else if (k.dir) walk(k); });
+  walk(pk.root);
+  if (!(await saveOpts())) { picker.close(); setMsg('Özel hız geçersiz. 0’dan büyük bir sayı gir (MB/sn).', true); return; }
+  const ok = await api.select(pk.id, excludes);
+  picker.close();
+  if (!ok) toast('Seçim uygulanamadı; indirme başlamış olabilir');
+}
+$('pkGo').onclick = startPicked;
+$('pkEverything').onclick = () => { setNode(pk.root, true); refreshPicker(); startPicked(); };
+$('pkClose').onclick = () => picker.close();
+picker.addEventListener('close', () => { pk = null; $('pkTree').textContent = ''; autoPick(); });
 
 // ---------- geçmiş ----------
 async function renderHistory() {
@@ -496,9 +633,9 @@ function showMain() { $('historyView').hidden = true; $('mainView').hidden = fal
 function showHistory() { $('mainView').hidden = true; $('historyView').hidden = false; $('historyBtn').querySelector('span').textContent = 'İndirmeler'; renderHistory(); }
 $('historyBtn').onclick = () => ($('historyView').hidden ? showHistory() : showMain());
 $('backBtn').onclick = showMain;
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('historyView').hidden) showMain(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !picker.open && !$('historyView').hidden) showMain(); });
 
-api.onJobs((j) => { jobs = j; render(); });
+api.onJobs((j) => { jobs = j; render(); autoPick(); });
 
 (async () => {
   await loadSettings();
