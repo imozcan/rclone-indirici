@@ -313,6 +313,9 @@ button.pk-tw:hover { background: var(--press); }
 .banner { margin-bottom: 14px; padding: 14px 16px; border-radius: var(--r); background: var(--warn-soft); border: 1px solid var(--warn); }
 .banner h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--warn); }
 .banner p { margin: 4px 0 0; color: var(--text-2); font-size: 12.5px; }
+.cred { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cred input { flex: 1 1 220px; min-width: 0; height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--field); outline: none; }
+.cred input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .banner .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .banner .btn-primary { height: 36px; padding: 0 16px; border-radius: 9px; }
 .banner .btn-secondary { height: 36px; }

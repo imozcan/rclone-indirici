@@ -143,7 +143,11 @@ async function status() {
   const d = await run(['config', 'dump'], { timeout: 15000 });
   try {
     const conf = JSON.parse(d.out || '{}');
-    s.remotes = Object.keys(conf).filter((k) => conf[k] && conf[k].type === 'drive');
+    s.remotes = Object.keys(conf).filter((k) => {
+      const c = conf[k];
+      // Girişi yarım kalmış (token'sız) bağlantı hazır sayılmaz.
+      return c && c.type === 'drive' && (c.token || c.service_account_file || c.service_account_credentials || c.env_auth === 'true');
+    });
   } catch {}
   if (s.remotes.length && !s.remotes.includes(settings.remote)) {
     settings.remote = s.remotes[0];
@@ -467,7 +471,10 @@ function handleLine(job, line) {
 }
 
 // Drive'daki her dosya diskte var mı ve boyutu aynı mı? rclone check --combined çıktısı:
-//   "= yol" eşleşiyor, "- yol" diskte yok, "* yol" boyut farklı, "+ yol" sadece diskte, "! yol" okunamadı.
+//   "= yol" eşleşiyor, "+ yol" sadece Drive'da (diskte eksik), "- yol" sadece diskte, "* yol" boyut farklı, "! yol" okunamadı.
+// macOS'un exFAT disklerde kendiliğinden oluşturduğu "._" dosyaları ve .DS_Store karşılaştırmaya girmez.
+const OS_JUNK = ['--exclude', '._*', '--exclude', '.DS_Store'];
+const isJunk = (name) => name.startsWith('._') || name === '.DS_Store';
 async function verify(job) {
   addLog(job, 'Doğrulanıyor: Drive ile indirilenler karşılaştırılıyor (dosya adı + boyut)…');
   const v = { matching: 0, missing: [], differ: [], extra: [], unreadable: [], remoteBytes: null, localBytes: null };
@@ -485,14 +492,14 @@ async function verify(job) {
     else if (remoteSize != null && remoteSize !== localSize) v.differ.push(name);
     else v.matching = 1;
   } else {
-    const filter = filterArgs(job);
+    const filter = [...filterArgs(job), ...OS_JUNK];
     const r = await run(['check', remoteRoot(), job.target, '--drive-root-folder-id', job.driveId,
       '--size-only', '--drive-skip-gdocs', '--combined', '-', ...filter], { timeout: 3600000 });
     for (const l of r.out.split('\n')) {
       const m = l.match(/^([=\-*+!]) (.+)$/);
       if (!m) continue;
-      ({ '=': () => v.matching++, '-': () => v.missing.push(m[2]), '*': () => v.differ.push(m[2]),
-        '+': () => v.extra.push(m[2]), '!': () => v.unreadable.push(m[2]) })[m[1]]();
+      ({ '=': () => v.matching++, '+': () => v.missing.push(m[2]), '*': () => v.differ.push(m[2]),
+        '-': () => v.extra.push(m[2]), '!': () => v.unreadable.push(m[2]) })[m[1]]();
     }
     if (r.code !== 0 && r.code !== 1) v.unreadable.push('(rclone check: ' + cleanErr(r.err) + ')');
     const [rs, ls] = await Promise.all([
@@ -529,6 +536,7 @@ function localTotals(dir, excludes) {
     let ents = [];
     try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
+      if (isJunk(e.name)) continue;
       const fp = path.join(d, e.name);
       if (skip.size && isExcluded(skip, path.relative(dir, fp).split(path.sep).join('/').normalize('NFC'))) continue;
       if (e.isDirectory()) walk(fp);
@@ -707,22 +715,35 @@ handle('open:history', (_e, key) => { const h = history.find((x) => x.key === ke
 
 // Drive bağlantısı: rclone tarayıcıda Google girişini açar. Salt-okunur kapsam.
 let connecting = null;
+handle('open:guide', () => shell.openExternal('https://github.com/imozcan/rclone-indirici#google-drive-bağlantısı'));
 handle('history:copy', (_e, key) => {
   const h = history.find((x) => x.key === key);
   if (h && h.link) require('electron').clipboard.writeText(h.link);
 });
-handle('drive:connect', async (_e, name) => {
+// rclone'un ortak Google kimliği 2026'da kapandığı için kullanıcının kendi Client ID'si gerekir.
+handle('drive:connect', async (_e, clientId, clientSecret) => {
   if (!rcloneBin) throw new Error('Önce rclone kurulmalı.');
-  if (connecting) return { started: false };
-  const rn = /^[A-Za-z0-9_-]+$/.test(name || '') ? name : 'gdrive';
-  connecting = spawn(rcloneBin, ['config', 'create', rn, 'drive', 'scope=drive.readonly'], { windowsHide: true });
+  const cid = String(clientId || '').trim(), sec = String(clientSecret || '').trim();
+  if (!/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(cid)) return { ok: false, error: 'Client ID ".apps.googleusercontent.com" ile bitmeli.' };
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(sec)) return { ok: false, error: 'Client Secret geçersiz görünüyor.' };
+  if (connecting) connecting.kill(); // önceki yarım kalan giriş denemesi
+  let names = {};
+  try { names = JSON.parse((await run(['config', 'dump'], { timeout: 15000 })).out || '{}'); } catch {}
+  // Aynı adlı başka türde bir bağlantının üzerine yazma.
+  let rn = 'gdrive';
+  for (let i = 2; names[rn] && names[rn].type !== 'drive'; i++) rn = 'gdrive' + i;
+  const p = spawn(rcloneBin, ['config', 'create', rn, 'drive', 'scope=drive.readonly', `client_id=${cid}`, `client_secret=${sec}`], { windowsHide: true });
+  connecting = p;
   let err = '';
-  connecting.stderr.on('data', (d) => (err += d));
+  p.stdout.resume(); // çıktı token içerir: okunmaz, saklanmaz
+  p.stderr.setEncoding('utf8');
+  p.stderr.on('data', (d) => (err += d));
   return await new Promise((resolve) => {
-    connecting.on('close', (code) => {
-      connecting = null;
+    p.on('error', (e) => resolve({ ok: false, error: e.message }));
+    p.on('close', (code) => {
+      if (connecting === p) connecting = null;
       if (code === 0) { settings.remote = rn; saveSettings(); }
-      resolve({ ok: code === 0, error: code === 0 ? null : cleanErr(err) });
+      resolve({ ok: code === 0, error: code === 0 ? null : cleanErr(err) || 'Google girişi tamamlanmadı.' });
     });
   });
 });
@@ -794,6 +815,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => { // geçici filtre dosyalarını temizle
+    if (connecting) connecting.kill();
     const d = app.getPath('userData');
     try { for (const f of fs.readdirSync(d)) if (/^filtre-\d+\.txt$/.test(f)) fs.unlinkSync(path.join(d, f)); } catch {}
   });

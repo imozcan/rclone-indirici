@@ -90,18 +90,25 @@ async function refreshStatus() {
     sel.hidden = true;
     setup.hidden = false;
     setup.innerHTML = `<h2>Google Drive bağlı değil</h2>
-      <p>“Drive'ı bağla”ya bas: tarayıcıda Google girişi açılır, izin verince bağlanır. Yalnızca okuma izni istenir.</p>
+      <p>Google'da ücretsiz bir uygulama kimliği oluşturup buraya gir. Bir kez yapılır, yaklaşık 10 adım. <button class="link" id="guide">Adım adım rehber</button></p>
+      <div class="cred">
+        <input id="cid" placeholder="Client ID (….apps.googleusercontent.com)" aria-label="Client ID" spellcheck="false" autocomplete="off">
+        <input id="csec" type="password" placeholder="Client Secret" aria-label="Client Secret" autocomplete="off">
+      </div>
+      <p>“Drive'ı bağla” deyince tarayıcıda Google girişi açılır. Yalnızca okuma izni istenir.</p>
       <p>Ya da başka bilgisayardaki <code>rclone.conf</code> dosyasını şuraya kopyala: <code>${esc(s.configPath || '')}</code></p>
-      <div class="acts"><button class="btn-primary" id="connect">Drive'ı bağla</button><button class="btn-secondary" id="recheck">Tekrar kontrol et</button></div>`;
+      <div class="acts"><button class="btn-primary" id="connect">Drive'ı bağla</button><button class="btn-secondary" id="recheck">Tekrar kontrol et</button></div>
+      <div id="connMsg" class="msg" role="status"></div>`;
     $('recheck').onclick = refreshStatus;
-    $('connect').onclick = async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      setMsg('Tarayıcıda Google hesabına giriş yap ve izin ver…');
+    $('guide').onclick = () => api.openGuide();
+    $('connect').onclick = async () => {
+      const m = $('connMsg');
+      const say = (t, bad) => { m.textContent = t; m.className = 'msg' + (bad ? ' err' : ''); };
+      say('Tarayıcıda Google hesabına giriş yap ve izin ver… Pencereyi kapattıysan tekrar “Drive\'ı bağla”ya bas.');
       try {
-        const r = await api.connect('gdrive');
-        if (r.ok) { setMsg(''); refreshStatus(); } else { setMsg('Bağlanamadı: ' + (r.error || ''), true); btn.disabled = false; }
-      } catch (err) { setMsg(err.message, true); btn.disabled = false; }
+        const r = await api.connect($('cid').value, $('csec').value);
+        if (r.ok) refreshStatus(); else say('Bağlanamadı: ' + r.error, true);
+      } catch (err) { say(err.message, true); }
     };
     updateAddBtn();
     return;

@@ -1,7 +1,7 @@
 {
   "name": "rclone-indirici",
   "productName": "Rclone İndirici",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Google Drive klasörlerini rclone ile tek parça indiren küçük masaüstü uygulaması",
   "main": "src/main.js",
   "private": true,

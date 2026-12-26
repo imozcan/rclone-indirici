@@ -34,7 +34,51 @@ Kurulum istemiyorsan `RcloneIndirici-win-x64-portable.zip` dosyasını çıkarı
 İstersen `rclone.exe` dosyasını `resources/vendor/` içine koyabilirsin; o zaman ayrıca rclone kurmana gerek kalmaz.
 
 ### Google Drive bağlantısı
-Uygulama ilk açılışta Drive bağlı değilse **Drive'ı bağla** düğmesini gösterir; tarayıcıda Google girişi açılır. Zaten rclone kullanıyorsan mevcut `rclone.conf` dosyan otomatik kullanılır.
+Zaten rclone ile Drive kullanıyorsan bir şey yapmana gerek yok; mevcut `rclone.conf` dosyan otomatik kullanılır.
+
+İlk kez bağlanıyorsan Google'da **kendi uygulama kimliğini** (Client ID) oluşturman gerekir. Ücretsizdir ve bir kez yapılır. Eskiden rclone'un ortak kimliği yetiyordu, ama rclone bu kimliğin [2026 içinde kapatılacağını](https://rclone.org/drive/#making-your-own-client-id) duyurdu.
+
+#### 1. Google'da uygulama oluştur
+
+Google bu ekranların adlarını ve yerlerini zaman zaman değiştirir; takılırsan [rclone'un güncel yönergesine](https://rclone.org/drive/#making-your-own-client-id) bak.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)'a gir. Hangi Google hesabı olduğu fark etmez.
+2. Üstten **yeni bir proje** oluştur (ör. `rclone`) ve onu seç.
+3. **APIs & Services → Enable APIs and services** bölümünde **Google Drive API**'yi bul, **Enable** de.
+4. **OAuth consent screen → Get started**: uygulama adı (ör. `rclone`), destek e-postası olarak kendi adresin, Audience için **External**, iletişim için yine kendi adresin. **Create** de.
+5. **Data Access → Add or remove scopes**: `https://www.googleapis.com/auth/drive.readonly` iznini ekle ve kaydet. Uygulama indirme için yalnızca bu okuma iznini ister.
+6. **Audience → Add users**: Drive'ına erişeceğin Google hesabını test kullanıcısı olarak ekle.
+7. **Overview → Create OAuth client**: tür olarak **Desktop app** seç, **Create** de. Çıkan **Client ID** ve **Client Secret** değerlerini kopyala.
+8. **Audience → Publish app** de ve onayla. Uygulama "Testing" durumunda kalırsa Google izni **7 günde bir** düşürür ve yeniden giriş yapman gerekir.
+   Düğme pasifse Google, **Branding** bölümünde bir ana sayfa ve gizlilik politikası adresi istiyordur; ücretsiz bir GitHub Pages sayfası yeterli.
+
+Kişisel kullanımda (100 kullanıcının altında) Google'ın doğrulama sürecine girmen gerekmez.
+
+#### 2. Uygulamayı bağla
+
+1. Rclone İndirici'yi aç. Drive bağlı değilse üstte **Google Drive bağlı değil** kartı çıkar.
+2. Client ID ve Client Secret'ı yapıştır, **Drive'ı bağla**'ya bas.
+3. Açılan tarayıcıda Google hesabını seç. **"Google bu uygulamayı doğrulamadı"** uyarısı normaldir, çünkü uygulama senin: **Gelişmiş → … uygulamasına git** de ve izin ver.
+
+Alanlar uygulamanda yoksa (2.1.0 ve öncesi) aynı işi terminalde `rclone config` ile yap: `n` (yeni) → ad `gdrive` → tür `drive` → Client ID ve Secret → scope `drive.readonly` → kalan sorularda Enter → tarayıcıda giriş.
+
+#### 3. Başka bilgisayara taşı
+
+Aynı bağlantıyı ikinci bilgisayarda kullanmak için `rclone.conf` dosyasını kopyalaman yeterli:
+
+- macOS: `~/.config/rclone/rclone.conf`
+- Windows: `%APPDATA%\rclone\rclone.conf`
+
+> **Dikkat:** `rclone.conf` ve Client Secret, Drive'ına erişim sağlar. Parola gibi sakla; kimseyle paylaşma, GitHub'a yükleme.
+
+#### Sık karşılaşılan sorunlar
+
+| Belirti | Çözüm |
+|---|---|
+| `access_denied` / erişim engellendi | Hesabı **Audience**'ta test kullanıcısı olarak ekle ya da uygulamayı yayınla (adım 6 ve 8) |
+| Bir hafta sonra `invalid_grant` / token hatası | Uygulama "Testing"de kalmış: yayınla (adım 8), sonra `rclone config reconnect gdrive:` çalıştır |
+| `accessNotConfigured` / Drive API kapalı | Google Drive API'yi etkinleştir (adım 3), birkaç dakika bekle |
+| Klasöre erişilemiyor | Link, bağladığın Google hesabıyla paylaşılmış ya da "bağlantıya sahip herkes"e açık olmalı |
 
 ## Geliştirme
 
